@@ -13,6 +13,9 @@
 # Markdown templates (.md) need YAML front matter with `name` and `about`.
 # config.yml may set `blank_issues_enabled` to true or false.
 #
+# Dropdown options must be non-blank strings. Checkbox options must be
+# mappings with a non-empty `label` and an optional boolean `required` flag.
+#
 # Every problem is listed before the script exits, so one run shows them all.
 
 require 'yaml'
@@ -90,7 +93,30 @@ def check_issue_form(path, form, errors)
     next unless OPTION_FIELD_TYPES.include?(field['type'])
 
     options = attributes['options']
-    errors << "#{where}: #{field['type']} fields need a non-empty `attributes.options` list" unless options.is_a?(Array) && !options.empty?
+    if options.is_a?(Array) && !options.empty?
+      check_options(where, field['type'], options, errors)
+    else
+      errors << "#{where}: #{field['type']} fields need a non-empty `attributes.options` list"
+    end
+  end
+end
+
+def check_options(where, field_type, options, errors)
+  options.each_with_index do |option, index|
+    opt_where = "#{where}: options[#{index}]"
+    if field_type == 'dropdown'
+      errors << "#{opt_where}: dropdown option must be a non-empty string" unless non_empty_string?(option)
+      next
+    end
+
+    unless option.is_a?(Hash) && non_empty_string?(option['label'])
+      errors << "#{opt_where}: checkbox option must be a mapping with a non-empty `label`"
+      next
+    end
+
+    if option.key?('required') && ![true, false].include?(option['required'])
+      errors << "#{opt_where}: checkbox `required` must be true or false"
+    end
   end
 end
 
