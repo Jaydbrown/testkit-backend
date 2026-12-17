@@ -4031,6 +4031,8 @@ mod tests {
 
     #[test]
     fn test_token_ownership_and_borrowing_semantics() {
+        // TODO: Add ownership and borrowing semantics tests
+    }
 
     // ── Issue #137: raw-balance assertion naming explicitly ──
 
@@ -4479,6 +4481,5 @@ mod tests {
         token.assert_allowance(&alice, &carol, 200);
         assert_eq!(token.allowance(&alice, &bob), 100);
         assert_eq!(token.allowance(&alice, &carol), 200);
- main
     }
 }

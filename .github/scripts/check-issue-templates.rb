@@ -170,9 +170,11 @@ if templates.empty?
 end
 
 errors = []
+actual_templates = 0
 templates.each do |path|
   if File.extname(path) == '.md'
     check_markdown_template(path, errors)
+    actual_templates += 1
     next
   end
 
@@ -181,7 +183,12 @@ templates.each do |path|
     check_config(path, data, errors)
   else
     check_issue_form(path, data, errors)
+    actual_templates += 1
   end
+end
+
+if actual_templates.zero?
+  errors << "#{template_dir}: at least one issue template (.yml, .yaml, or .md) is required; config.yml alone is not sufficient"
 end
 
 if errors.empty?

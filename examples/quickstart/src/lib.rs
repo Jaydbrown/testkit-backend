@@ -164,8 +164,16 @@ impl Escrow {
         Ok(())
     }
 
-    /// Return the current locked amount, or `0` if not yet initialized.
+    /// Return the current locked amount, or `0` if not yet initialized or settled.
     pub fn amount(env: Env) -> i128 {
+        let settled: bool = env
+            .storage()
+            .instance()
+            .get(&DataKey::Settled)
+            .unwrap_or(false);
+        if settled {
+            return 0;
+        }
         env.storage().instance().get(&DataKey::Amount).unwrap_or(0)
     }
 
@@ -464,6 +472,61 @@ mod tests {
         f.client().release();
         assert_eq!(sac.balance(&f.seller), f.amount);
         assert!(f.client().is_settled());
+    #[test]
+    fn deposit_with_negative_one_is_rejected() {
+        let f = Fixture::new();
+        f.env.env().mock_all_auths();
+        let result = f
+            .client()
+            .try_deposit(&f.token_addr, &f.buyer, &f.seller, &-1);
+        assert!(result.is_err() || matches!(result, Ok(Err(_))));
+    }
+
+    #[test]
+    fn deposit_with_min_i128_is_rejected() {
+        let f = Fixture::new();
+        f.env.env().mock_all_auths();
+        let result = f
+            .client()
+            .try_deposit(&f.token_addr, &f.buyer, &f.seller, &i128::MIN);
+        assert!(result.is_err() || matches!(result, Ok(Err(_))));
+    }
+
+    #[test]
+    fn rejected_negative_deposit_leaves_no_state() {
+        let f = Fixture::new();
+        f.env.env().mock_all_auths();
+
+        let (_, events) = f.env.events_during(|| {
+            // Try to deposit -1; this should fail
+            let result = f
+                .client()
+                .try_deposit(&f.token_addr, &f.buyer, &f.seller, &-1);
+            assert!(result.is_err() || matches!(result, Ok(Err(_))));
+        });
+
+        // No deposit event should have been emitted
+        assert_eq!(
+            events.from(&f.escrow_id).all(symbol_short!("deposit")).len(),
+            0
+        );
+
+        // Buyer should still have all tokens; escrow should have none
+        let sac = soroban_sdk::token::TokenClient::new(f.env.env(), &f.token_addr);
+        assert_eq!(sac.balance(&f.buyer), 100); // 100 whole units
+        assert_eq!(sac.balance(&f.escrow_id), 0);
+
+        // A valid deposit should now succeed and emit exactly one event
+        f.env.env().mock_all_auths();
+        let (_, events) = f.env.events_during(|| {
+            f.client()
+                .deposit(&f.token_addr, &f.buyer, &f.seller, &f.amount);
+        });
+
+        assert_eq!(
+            events.from(&f.escrow_id).all(symbol_short!("deposit")).len(),
+            1
+        );
     }
 
     // ── AuthMatrix ────────────────────────────────────────────────────────────
@@ -581,6 +644,49 @@ mod tests {
                 },
             )
             .assert_enforced();
+    }
+
+    // ── Amount after settlement ──────────────────────────────────────────────
+
+    #[test]
+    fn amount_before_deposit_is_zero() {
+        let f = Fixture::new();
+        assert_eq!(f.client().amount(), 0);
+    }
+
+    #[test]
+    fn amount_while_funded_is_correct() {
+        let f = Fixture::new();
+        f.do_deposit();
+        assert_eq!(f.client().amount(), f.amount);
+    }
+
+    #[test]
+    fn amount_after_release_is_zero() {
+        let f = Fixture::new();
+        f.do_deposit();
+        f.env.env().mock_all_auths();
+        f.client().release();
+
+        assert_eq!(f.client().amount(), 0);
+
+        // Verify locked amount matches escrow token balance after settlement
+        let sac = soroban_sdk::token::TokenClient::new(f.env.env(), &f.token_addr);
+        assert_eq!(sac.balance(&f.escrow_id), 0);
+    }
+
+    #[test]
+    fn amount_after_refund_is_zero() {
+        let f = Fixture::new();
+        f.do_deposit();
+        f.env.env().mock_all_auths();
+        f.client().refund();
+
+        assert_eq!(f.client().amount(), 0);
+
+        // Verify locked amount matches escrow token balance after settlement
+        let sac = soroban_sdk::token::TokenClient::new(f.env.env(), &f.token_addr);
+        assert_eq!(sac.balance(&f.escrow_id), 0);
     }
 
     // ── Ledger time ──────────────────────────────────────────────────────────
